@@ -325,6 +325,78 @@ def list_audit(limit=50):
         return _rows(conn.execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (limit,)))
 
 
+# ---------- list for the admin "Client logins" page ----------
+
+def list_clients():
+    with connect() as conn:
+        return _rows(conn.execute("SELECT * FROM clients ORDER BY name"))
+
+
+# ---------- Slack ----------
+
+def init_slack_tables():
+    """Adds the slack_user_id column and the slack_threads table (safe to run many times)."""
+    with connect() as conn:
+        cols = [r["name"] for r in conn.execute("PRAGMA table_info(users)")]
+        if "slack_user_id" not in cols:
+            conn.execute("ALTER TABLE users ADD COLUMN slack_user_id TEXT")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_slack ON users(slack_user_id)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS slack_threads (
+            request_id INTEGER PRIMARY KEY REFERENCES requests(id),
+            channel    TEXT NOT NULL,
+            thread_ts  TEXT NOT NULL,
+            UNIQUE (channel, thread_ts))""")
+
+
+def list_users_with_slack():
+    """All users with their client name and Slack member ID. Never selects password_hash."""
+    with connect() as conn:
+        return _rows(conn.execute(
+            "SELECT u.id, u.email, u.role, u.slack_user_id, c.name AS client_name "
+            "FROM users u LEFT JOIN clients c ON c.id = u.client_id ORDER BY u.role, u.email"))
+
+
+def set_slack_id(user_id, slack_user_id):
+    """Link (or unlink with None) a Slack member ID to a portal user. Returns rows changed."""
+    with connect() as conn:
+        cur = conn.execute("UPDATE users SET slack_user_id = ? WHERE id = ?", (slack_user_id, user_id))
+        return cur.rowcount
+
+
+def link_slack_user(email, slack_user_id):
+    with connect() as conn:
+        cur = conn.execute("UPDATE users SET slack_user_id = ? WHERE email = ?",
+                           (slack_user_id, email.lower().strip()))
+        return cur.rowcount
+
+
+def get_user_by_slack_id(slack_user_id):
+    with connect() as conn:
+        user = _row(conn.execute("SELECT * FROM users WHERE slack_user_id = ?", (slack_user_id,)))
+    if user:
+        user.pop("password_hash")
+    return user
+
+
+def save_slack_thread(request_id, channel, thread_ts):
+    with connect() as conn:
+        conn.execute("INSERT INTO slack_threads (request_id, channel, thread_ts) VALUES (?, ?, ?)",
+                     (request_id, channel, thread_ts))
+
+
+def get_request_id_by_thread(channel, thread_ts):
+    with connect() as conn:
+        row = _row(conn.execute("SELECT request_id FROM slack_threads WHERE channel = ? AND thread_ts = ?",
+                                (channel, thread_ts)))
+    return row["request_id"] if row else None
+
+
+def get_slack_thread(request_id):
+    with connect() as conn:
+        return _row(conn.execute("SELECT channel, thread_ts FROM slack_threads WHERE request_id = ?",
+                                 (request_id,)))
+
+
 if __name__ == "__main__":
     init_db()
     print(f"Database ready at {DB_PATH}")

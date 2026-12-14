@@ -4,6 +4,8 @@ Run (localhost only):  uvicorn app:app --host 127.0.0.1 --port 8000
 Open from your laptop through an SSH tunnel.
 """
 import os
+import re
+import sqlite3
 import time
 from pathlib import Path
 
@@ -21,6 +23,8 @@ import db
 from ai_parser import parse_request
 from executor import execute_plan
 from validator import validate
+
+db.init_slack_tables()     # adds the Slack columns/tables if they don't exist yet (safe to repeat)
 
 MAX_MESSAGE_CHARS = 1000
 
@@ -89,6 +93,7 @@ button.red{background:#c43d3d}button.grey{background:#6b7280}
 <p><button>Reply</button></p></form>{% endif %}</div>{% endblock %}""",
 
 "admin.html": """{% extends "base.html" %}{% block content %}
+<p><a href="/admin/users">Client logins &rarr;</a> &nbsp;|&nbsp; <a href="/admin/slack">Slack member IDs &rarr;</a></p>
 <div class="card"><h3>Pending approvals ({{ pending|length }})</h3>
 {% for p in pending %}<div class="card">
 <p><strong>#{{ p.req.id }}</strong> from <span class="badge">{{ p.client.name }}</span> at {{ p.req.created_at[:16] }} UTC</p>
@@ -115,6 +120,41 @@ button.red{background:#c43d3d}button.grey{background:#6b7280}
 <div class="card"><h3>Audit log</h3>
 <table>{% for a in audit %}<tr><td>{{ a.ts[:19] }}</td><td>{{ a.actor }}</td><td>{{ a.event }}</td>
 <td><code>{{ (a.details or '')[:150] }}</code></td></tr>{% endfor %}</table></div>{% endblock %}""",
+
+"admin_slack.html": """{% extends "base.html" %}{% block content %}
+<p><a href="/admin">&larr; Back to approvals</a></p>
+{% if message %}<div class="card" style="border-color:#3b8b3b">{{ message }}</div>{% endif %}
+{% if error %}<div class="card error">{{ error }}</div>{% endif %}
+<div class="card"><h3>Slack member IDs</h3>
+<p>Only portal users linked here can use the Slack bot: clients can send requests, admins can approve or reject.
+To find an ID in Slack: open the person's profile &rarr; &#8942; More &rarr; Copy member ID.</p>
+<table><tr><th>Email</th><th>Role</th><th>Client</th><th>Slack member ID</th><th></th></tr>
+{% for u in users %}<tr><td>{{ u.email }}</td><td>{{ u.role }}</td><td>{{ u.client_name or '' }}</td>
+<td>{% if u.slack_user_id %}<code>{{ u.slack_user_id }}</code>{% else %}<span style="color:#6b7280">not linked</span>{% endif %}</td>
+<td>{% if u.slack_user_id %}<form method="post" action="/admin/slack/unlink" style="margin:0">
+<input type="hidden" name="user_id" value="{{ u.id }}"><button class="red">Unlink</button></form>{% endif %}</td></tr>{% endfor %}
+</table></div>
+<div class="card"><h3>Link a Slack member ID</h3>
+<form method="post" action="/admin/slack/link">
+<p>Portal user <select name="user_id">{% for u in users %}<option value="{{ u.id }}">{{ u.email }} ({{ u.role }}{% if u.client_name %}, {{ u.client_name }}{% endif %})</option>{% endfor %}</select></p>
+<p><input name="slack_user_id" placeholder="Slack member ID, e.g. U0123ABCD" required></p>
+<button>Link</button></form></div>{% endblock %}""",
+
+"admin_users.html": """{% extends "base.html" %}{% block content %}
+<p><a href="/admin">&larr; Back to approvals</a></p>
+{% if message %}<div class="card" style="border-color:#3b8b3b">{{ message }}</div>{% endif %}
+{% if error %}<div class="card error">{{ error }}</div>{% endif %}
+
+<div class="card"><h3>Users</h3>
+<table><tr><th>Email</th><th>Role</th><th>Client</th></tr>
+{% for u in users %}<tr><td>{{ u.email }}</td><td>{{ u.role }}</td><td>{{ u.client_name or '' }}</td></tr>{% endfor %}
+</table>
+<form method="post" action="/admin/users/new" style="margin-top:12px">
+<p>Client <select name="client_id">{% for c in clients %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></p>
+<p><input name="email" type="email" placeholder="Client login email" required></p>
+<p><input name="password" type="password" placeholder="Password (min 10 characters)" minlength="10" required></p>
+<button>Add client login</button></form></div>
+{% endblock %}""",
 }
 
 env = Environment(loader=DictLoader(TEMPLATES), autoescape=True)   # autoescape blocks XSS
@@ -355,3 +395,79 @@ def reject(request: Request, req_id: int, reason: str = Form("")):
     db.add_message(req_id, "assistant", text)
     db.audit(admin["email"], "request_rejected", {"request_id": req_id, "reason": reason})
     return RedirectResponse("/admin", status_code=303)
+
+
+# ---------------------------------------------------------------- routes: admin Slack member IDs
+SLACK_ID_RE = re.compile(r"^[UW][A-Z0-9]{6,15}$")      # Slack member IDs look like U0123ABCD
+
+
+def _slack_page(user, message=None, error=None):
+    return render("admin_slack.html", user=user, users=db.list_users_with_slack(),
+                  message=message, error=error)
+
+
+@app.get("/admin/slack")
+def slack_page(request: Request):
+    return _slack_page(require(request, "admin"))
+
+
+@app.post("/admin/slack/link")
+def slack_link(request: Request, user_id: int = Form(...), slack_user_id: str = Form(...)):
+    admin = require(request, "admin")
+    slack_user_id = slack_user_id.strip().upper()
+    target = db.get_user(user_id)
+    if not target:
+        return _slack_page(admin, error="Unknown portal user.")
+    if not SLACK_ID_RE.match(slack_user_id):
+        return _slack_page(admin, error="That doesn't look like a Slack member ID (it starts with U, e.g. U0123ABCD).")
+    try:
+        db.set_slack_id(user_id, slack_user_id)
+    except sqlite3.IntegrityError:
+        return _slack_page(admin, error=f"{slack_user_id} is already linked to another user.")
+    db.audit(admin["email"], "slack_linked", {"email": target["email"], "slack_user_id": slack_user_id})
+    return _slack_page(admin, message=f"Linked {slack_user_id} to {target['email']}.")
+
+
+@app.post("/admin/slack/unlink")
+def slack_unlink(request: Request, user_id: int = Form(...)):
+    admin = require(request, "admin")
+    target = db.get_user(user_id)
+    if not target:
+        return _slack_page(admin, error="Unknown portal user.")
+    db.set_slack_id(user_id, None)
+    db.audit(admin["email"], "slack_unlinked",
+             {"email": target["email"], "slack_user_id": target.get("slack_user_id")})
+    return _slack_page(admin, message=f"Slack ID removed from {target['email']}.")
+
+
+# ---------------------------------------------------------------- routes: admin client logins
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _manage_page(user, message=None, error=None):
+    return render("admin_users.html", user=user, clients=db.list_clients(),
+                  users=db.list_users_with_slack(), message=message, error=error)
+
+
+@app.get("/admin/users")
+def manage_page(request: Request):
+    return _manage_page(require(request, "admin"))
+
+
+@app.post("/admin/users/new")
+def new_user(request: Request, client_id: int = Form(...), email: str = Form(...), password: str = Form(...)):
+    admin = require(request, "admin")
+    email = email.strip().lower()
+    client = db.get_client(client_id)
+    if not client:
+        return _manage_page(admin, error="Unknown client.")
+    if not EMAIL_RE.match(email):
+        return _manage_page(admin, error="Please enter a valid email address.")
+    if len(password) < 10:
+        return _manage_page(admin, error="Password must be at least 10 characters.")
+    try:
+        db.create_user(email, password, role="client", client_id=client_id)
+    except sqlite3.IntegrityError:
+        return _manage_page(admin, error=f"A user with email {email} already exists.")
+    db.audit(admin["email"], "user_created", {"email": email, "client": client["name"]})   # never log the password
+    return _manage_page(admin, message=f"Login {email} created for '{client['name']}'.")
