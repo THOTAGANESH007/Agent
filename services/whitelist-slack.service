@@ -1,0 +1,16 @@
+[Unit]
+Description=IP Whitelist Bot - Slack
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/whitelist-bot
+ExecStart=/home/ubuntu/whitelist-bot/venv/bin/python slack_bot.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

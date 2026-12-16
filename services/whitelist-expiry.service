@@ -1,0 +1,12 @@
+[Unit]
+Description=Remove expired whitelisted IPs
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/whitelist-bot
+ExecStart=/home/ubuntu/whitelist-bot/venv/bin/python expire.py
+NoNewPrivileges=true
+PrivateTmp=true
