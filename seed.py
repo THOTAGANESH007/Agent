@@ -2,12 +2,18 @@
 seed.py — run ONCE to create the admin account, a demo client, its target and a client user.
 Passwords are typed in at runtime (never written in code).
 """
+import os
 import sqlite3
+import sys
 from getpass import getpass
+from pathlib import Path
+
+from dotenv import load_dotenv
 
 import db
 
-DEMO_SG = "sg-08b74878c8803b34c"   # demo-client-target-sg (tagged)
+load_dotenv(Path(__file__).parent / ".env")
+DEMO_SG = os.getenv("DEMO_SG") or sys.exit("DEMO_SG is missing in .env")   # demo-client-target-sg (tagged)
 
 db.init_db()
 

@@ -1,10 +1,17 @@
 """
 test_ops.py — checks that aws_ops.py works AND that the safety fences hold.
 """
+import os
+import sys
+from pathlib import Path
+
+from dotenv import load_dotenv
+
 from aws_ops import add_ip, remove_ip, list_rules
 
-DEMO_SG = "sg-08b74878c8803b34c"   # demo-client-target-sg (tagged ManagedBy=ip-whitelist-bot)
-BOT_SG  = "sg-08699a77457d7890c"   # the instance's own SG (NOT tagged)
+load_dotenv(Path(__file__).parent / ".env")
+DEMO_SG = os.getenv("DEMO_SG") or sys.exit("DEMO_SG is missing in .env")  # demo-client-target-sg (tagged)
+BOT_SG  = os.getenv("BOT_SG") or sys.exit("BOT_SG is missing in .env")    # the instance's own SG (NOT tagged)
 
 print("1. Add:          ", add_ip(DEMO_SG, "8.8.8.8", 443, "client=demo;expires=2027-01-12"))
 print("2. Add again:    ", add_ip(DEMO_SG, "8.8.8.8", 443, "client=demo;expires=2027-01-12"))

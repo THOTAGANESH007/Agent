@@ -1,9 +1,15 @@
+import os
+import sys
+from pathlib import Path
+
 import boto3
 from botocore.exceptions import ClientError
+from dotenv import load_dotenv
 
-REGION  = "ap-south-1"      # your region
-DEMO_SG = "sg-08b74878c8803b34c"     # demo-client-target-sg (HAS the tag)
-BOT_SG  = "sg-08699a77457d7890c"     # your instance's own SG (NO tag)
+load_dotenv(Path(__file__).parent / ".env")
+REGION  = "ap-south-1"                                                   # your region
+DEMO_SG = os.getenv("DEMO_SG") or sys.exit("DEMO_SG is missing in .env")  # demo-client-target-sg (HAS the tag)
+BOT_SG  = os.getenv("BOT_SG") or sys.exit("BOT_SG is missing in .env")    # your instance's own SG (NO tag)
 
 ec2 = boto3.client("ec2", region_name=REGION)
 
