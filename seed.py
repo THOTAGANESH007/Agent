@@ -13,7 +13,7 @@ from dotenv import load_dotenv
 import db
 
 load_dotenv(Path(__file__).parent / ".env")
-DEMO_SG = os.getenv("DEMO_SG") or sys.exit("DEMO_SG is missing in .env")   # demo-client-target-sg (tagged)
+DEMO_SG = os.getenv("DEMO_SG") or sys.exit("DEMO_SG is missing in .env")   # demo-client-target-sg (listed in the IAM policy)
 
 db.init_db()
 

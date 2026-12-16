@@ -5,8 +5,8 @@ Wants=network-online.target
 
 [Service]
 User=ubuntu
-WorkingDirectory=/home/ubuntu/whitelist-bot
-ExecStart=/home/ubuntu/whitelist-bot/venv/bin/python slack_bot.py
+WorkingDirectory=/home/ubuntu/Agent
+ExecStart=/home/ubuntu/Agent/venv/bin/python slack_bot.py
 Restart=always
 RestartSec=5
 NoNewPrivileges=true

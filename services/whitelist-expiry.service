@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 User=ubuntu
-WorkingDirectory=/home/ubuntu/whitelist-bot
-ExecStart=/home/ubuntu/whitelist-bot/venv/bin/python expire.py
+WorkingDirectory=/home/ubuntu/Agent
+ExecStart=/home/ubuntu/Agent/venv/bin/python expire.py
 NoNewPrivileges=true
 PrivateTmp=true
