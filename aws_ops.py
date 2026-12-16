@@ -4,10 +4,17 @@ Adds, lists and removes whitelisted IPs on security groups.
 Credentials come automatically from the instance's IAM role (no keys in code).
 """
 import ipaddress
+import os
+from pathlib import Path
+
 import boto3
 from botocore.exceptions import ClientError
+from dotenv import load_dotenv
 
-REGION = "ap-south-1"
+load_dotenv(Path(__file__).parent / ".env")   # loaded here too, because expire.py and tests import this file directly
+REGION = os.getenv("AWS_REGION")
+if not REGION:
+    raise RuntimeError("AWS_REGION is missing in .env (for example AWS_REGION=ap-south-1)")
 ec2 = boto3.client("ec2", region_name=REGION)
 
 

@@ -7,7 +7,7 @@ from botocore.exceptions import ClientError
 from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).parent / ".env")
-REGION  = "ap-south-1"                                                   # your region
+REGION  = os.getenv("AWS_REGION") or sys.exit("AWS_REGION is missing in .env")  # e.g. ap-south-1
 DEMO_SG = os.getenv("DEMO_SG") or sys.exit("DEMO_SG is missing in .env")  # demo-client-target-sg (HAS the tag)
 BOT_SG  = os.getenv("BOT_SG") or sys.exit("BOT_SG is missing in .env")    # your instance's own SG (NO tag)
 
